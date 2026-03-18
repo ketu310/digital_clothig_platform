@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product Details - ShopHub</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <nav class="navbar-custom">
+        <div class="container-fluid">
+            <div class="nav-content">
+                <a href="home.html" class="nav-brand">
+                    <i class="fas fa-shopping-bag"></i>
+                    <span>ShopHub</span>
+                </a>
+                <div class="nav-search">
+                    <i class="fas fa-search search-icon"></i>
+                    <input type="text" placeholder='Try "top for women", "kids hoodie"...'>
+                </div>
+                <div class="nav-links">
+                    <a href="home.html" class="nav-link"><i class="fas fa-home"></i><span>Home</span></a>
+                    <a href="you.html" class="nav-link"><i class="fas fa-user"></i><span>You</span></a>
+                    <a href="cart.html" class="nav-link">
+                        <i class="fas fa-shopping-cart"></i><span>Cart</span>
+                        <span class="cart-badge" id="cartBadge">0</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="main-content">
+        <div class="container">
+            <nav class="breadcrumb-nav">
+                <a href="home.html">Home</a>
+                <i class="fas fa-chevron-right"></i>
+                <span id="breadcrumbCategory">Category</span>
+                <i class="fas fa-chevron-right"></i>
+                <span id="breadcrumbProduct">Product</span>
+            </nav>
+            <div class="product-details-container" id="productDetailsContainer"></div>
+        </div>
+    </main>
+
+    <script src="js/products.js"></script>
+    <script src="js/script.js"></script>
+    <script>
+        let currentProduct = null;
+        let selectedSize = null;
+        let liveInventory = {};
+
+        document.addEventListener('DOMContentLoaded', function () {
+            checkAuth();
+            loadProduct();
+            updateCartBadge();
+        });
+
+        function loadProduct() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const productId = parseInt(urlParams.get('id'));
+            currentProduct = products.find(p => p.id === productId);
+            if (!currentProduct) { window.location.href = 'home.html'; return; }
+
+            liveInventory = getEffectiveInventory(productId);
+
+            selectedSize = currentProduct.sizes.find(s => (liveInventory[s] || 0) > 0) || currentProduct.sizes[0];
+
+            document.getElementById('breadcrumbCategory').textContent = currentProduct.category;
+            document.getElementById('breadcrumbProduct').textContent  = currentProduct.name;
+            renderProductDetails();
+        }
+
+        /**
+         * Returns true if the product uses age-based sizes (e.g. "3-4Y", "5-6Y")
+         */
+        function isAgeBased(sizes) {
+            return sizes.some(s => /^\d+(-\d+)?Y$/i.test(s));
+        }
+
+        function renderProductDetails() {
+            const finalPrice = currentProduct.price - (currentProduct.price * currentProduct.discount / 100);
+
+            // ── KEY CHANGE: pick label based on size format ──
+            const selectorLabel = isAgeBased(currentProduct.sizes) ? 'Select Age' : 'Select Size';
+
+            const sizesHTML = currentProduct.sizes.map(size => {
+                const stock = liveInventory[size] !== undefined ? liveInventory[size] : 0;
+                const isOOS = stock === 0;
+                const isLow = stock > 0 && stock <= 5;
+                return `
+                    <button class="size-btn ${size === selectedSize ? 'active' : ''} ${isOOS ? 'out-of-stock' : ''}"
+                            onclick="selectSize('${size}')" ${isOOS ? 'disabled' : ''} title="${isOOS ? 'Out of Stock' : `${stock} available`}">
+                        ${size}
+                        ${isLow ? `<span style="display:block;font-size:0.6rem;color:#E8603C;line-height:1;">Only ${stock} left</span>` : ''}
+                        ${isOOS ? `<span style="display:block;font-size:0.6rem;color:#A8A29E;line-height:1;">Out of Stock</span>` : ''}
+                    </button>`;
+            }).join('');
+
+            const selectedStock = liveInventory[selectedSize] !== undefined ? liveInventory[selectedSize] : 0;
+
+            document.getElementById('productDetailsContainer').innerHTML = `
+                <div class="product-details-grid">
+                    <div class="product-images-section">
+                        <div class="main-image">
+                            <img src="${currentProduct.image}" alt="${currentProduct.name}" id="mainImage"
+                                 onerror="this.src='https://via.placeholder.com/400x530?text=${encodeURIComponent(currentProduct.name)}'">
+                        </div>
+                    </div>
+
+                    <div class="product-info-section">
+                        <h1 class="product-name">${currentProduct.name}</h1>
+                        <div class="product-rating">
+                            <div class="stars">${generateStars(4.5)}</div>
+                            <span class="rating-text">4.5 (2,847 reviews)</span>
+                        </div>
+                        <div class="product-price-section">
+                            <div class="price-row">
+                                <span class="current-price">₹${finalPrice.toFixed(0)}</span>
+                                ${currentProduct.discount > 0 ? `<span class="mrp">MRP: <del>₹${currentProduct.price}</del></span>` : ''}
+                            </div>
+                            ${currentProduct.discount > 0 ? `<div class="discount-badge-large">${currentProduct.discount}% OFF</div>` : ''}
+                            <p class="tax-info">Inclusive of all taxes</p>
+                        </div>
+                        <div class="product-attribute">
+                            <h3>Color: <span class="selected-value">${currentProduct.color}</span></h3>
+                        </div>
+                        <div class="product-attribute">
+                            <h3>${selectorLabel} <span id="stockInfo" style="font-size:0.85rem;font-weight:400;color:${selectedStock <= 5 ? '#E8603C' : '#2D9B6F'};">
+                                ${selectedStock === 0 ? '— Out of Stock' : selectedStock <= 5 ? `— Only ${selectedStock} left` : `— ${selectedStock} in stock`}
+                            </span></h3>
+                            <div class="size-selector">${sizesHTML}</div>
+                        </div>
+                        <div class="product-actions">
+                            <button class="btn-add-to-cart" onclick="addToCart()" id="addToCartBtn" ${selectedStock === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>
+                                <i class="fas fa-shopping-cart"></i> ${selectedStock === 0 ? 'Out of Stock' : 'Add to Cart'}
+                            </button>
+                            <button class="btn-buy-now" onclick="buyNow()" id="buyNowBtn" ${selectedStock === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : ''}>
+                                <i class="fas fa-bolt"></i> Buy Now
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="price-summary-card">
+                        <h3>Price Details</h3>
+                        <div class="summary-row"><span>Price (1 item)</span><span>₹${currentProduct.price}</span></div>
+                        ${currentProduct.discount > 0 ? `<div class="summary-row discount"><span>Discount</span><span>-₹${(currentProduct.price - finalPrice).toFixed(0)}</span></div>` : ''}
+                        <div class="summary-row">
+                            <span>Delivery Charges</span>
+                            <span class="${currentProduct.freeDelivery ? 'free' : ''}">${currentProduct.freeDelivery ? 'FREE' : '₹40'}</span>
+                        </div>
+                        <div class="summary-divider"></div>
+                        <div class="summary-row total">
+                            <span>Total Amount</span>
+                            <span>₹${(finalPrice + (currentProduct.freeDelivery ? 0 : 40)).toFixed(0)}</span>
+                        </div>
+                        ${currentProduct.discount > 0 ? `<div class="savings-badge">You save ₹${(currentProduct.price - finalPrice).toFixed(0)} on this order</div>` : ''}
+                    </div>
+                </div>
+
+                <div class="product-specifications" style="margin-top:2rem;">
+                    <h2>Product Details</h2>
+                    <div class="specs-grid">
+                        <div class="spec-item"><span class="spec-label">Material</span><span class="spec-value">${currentProduct.specs.material}</span></div>
+                        <div class="spec-item"><span class="spec-label">Neck Style</span><span class="spec-value">${currentProduct.specs.neckStyle}</span></div>
+                        <div class="spec-item"><span class="spec-label">Color</span><span class="spec-value">${currentProduct.color}</span></div>
+                        <div class="spec-item"><span class="spec-label">Pattern</span><span class="spec-value">${currentProduct.specs.pattern}</span></div>
+                    </div>
+                    <div class="product-description">
+                        <h3>Description</h3>
+                        <p>${currentProduct.description}</p>
+                    </div>
+                </div>`;
+        }
+
+        function generateStars(rating) {
+            const full = Math.floor(rating);
+            const half = rating % 1 >= 0.5;
+            let stars = '';
+            for (let i = 0; i < full; i++) stars += '<i class="fas fa-star"></i>';
+            if (half) stars += '<i class="fas fa-star-half-alt"></i>';
+            for (let i = full + (half ? 1 : 0); i < 5; i++) stars += '<i class="far fa-star"></i>';
+            return stars;
+        }
+
+        function selectSize(size) {
+            const stock = liveInventory[size] !== undefined ? liveInventory[size] : 0;
+            if (stock === 0) return;
+            selectedSize = size;
+
+            document.querySelectorAll('.size-btn').forEach(btn => btn.classList.remove('active'));
+            event.currentTarget.classList.add('active');
+
+            const stockInfo = document.getElementById('stockInfo');
+            if (stockInfo) {
+                stockInfo.style.color = stock <= 5 ? '#E8603C' : '#2D9B6F';
+                stockInfo.textContent = stock === 0 ? '— Out of Stock' : stock <= 5 ? `— Only ${stock} left` : `— ${stock} in stock`;
+            }
+
+            const addBtn = document.getElementById('addToCartBtn');
+            const buyBtn = document.getElementById('buyNowBtn');
+            if (addBtn) { addBtn.disabled = stock === 0; addBtn.style.opacity = stock === 0 ? '0.5' : '1'; addBtn.innerHTML = `<i class="fas fa-shopping-cart"></i> ${stock === 0 ? 'Out of Stock' : 'Add to Cart'}`; }
+            if (buyBtn) { buyBtn.disabled = stock === 0; buyBtn.style.opacity = stock === 0 ? '0.5' : '1'; }
+        }
+
+        function addToCart() {
+            const stock = liveInventory[selectedSize] !== undefined ? liveInventory[selectedSize] : 0;
+            if (stock === 0) { showToast('Selected size is out of stock'); return; }
+
+            let cart = JSON.parse(localStorage.getItem('cart') || '[]');
+            const existingItem = cart.find(item => item.id === currentProduct.id && item.selectedSize === selectedSize);
+            if (existingItem) {
+                if (existingItem.quantity >= stock) { showToast(`Only ${stock} items available in this size`); return; }
+                existingItem.quantity += 1;
+            } else {
+                cart.push({ id: currentProduct.id, quantity: 1, selectedSize });
+            }
+            localStorage.setItem('cart', JSON.stringify(cart));
+            updateCartBadge();
+            showToast('Added to cart!');
+        }
+
+        function buyNow() {
+            addToCart();
+            setTimeout(() => window.location.href = 'cart.html', 500);
+        }
+
+        function updateCartBadge() {
+            const cart  = JSON.parse(localStorage.getItem('cart') || '[]');
+            const total = cart.reduce((sum, item) => sum + item.quantity, 0);
+            const badge = document.getElementById('cartBadge');
+            badge.textContent    = total;
+            badge.style.display  = total > 0 ? 'flex' : 'none';
+        }
+
+        function showToast(message) {
+            const toast = document.createElement('div');
+            toast.className = 'toast-notification';
+            toast.innerHTML = `<i class="fas fa-check-circle"></i> ${message}`;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.classList.add('show'), 100);
+            setTimeout(() => { toast.classList.remove('show'); setTimeout(() => toast.remove(), 300); }, 2000);
+        }
+    </script>
+</body>
+</html>
